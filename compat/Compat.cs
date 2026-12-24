@@ -119,6 +119,13 @@ internal static class Program
         return buffer;
     }
 
+    // the challenge token belongs to the golden private connect token
+
+    private static byte[] GoldenConnectTokenMac()
+    {
+        return BuildGoldenPrivateToken().AsSpan(Defines.ConnectTokenPrivateBytes - Protocol.MacBytes).ToArray();
+    }
+
     private static byte[] BuildGoldenChallengeToken()
     {
         (_, byte[] challengeKey, _, _, _, _, _) = GoldenKeys();
@@ -128,7 +135,7 @@ internal static class Program
 
         byte[] buffer = new byte[Defines.ChallengeTokenBytes];
         token.Write(buffer);
-        ChallengeToken.Encrypt(buffer, GoldenChallengeSequence, challengeKey);
+        ChallengeToken.Encrypt(buffer, GoldenChallengeSequence, GoldenConnectTokenMac(), challengeKey);
         return buffer;
     }
 
@@ -256,7 +263,7 @@ internal static class Program
 
         byte[] challengeToken = File.ReadAllBytes(Path.Combine(dir, "challenge_token.bin"));
         if (!Verify(challengeToken.Length == Defines.ChallengeTokenBytes, "challenge token size")) return 1;
-        if (!Verify(ChallengeToken.Decrypt(challengeToken, GoldenChallengeSequence, challengeKey), "challenge token decrypt")) return 1;
+        if (!Verify(ChallengeToken.Decrypt(challengeToken, GoldenChallengeSequence, GoldenConnectTokenMac(), challengeKey), "challenge token decrypt")) return 1;
 
         var challengeStruct = new ChallengeToken();
         if (!Verify(challengeStruct.Read(challengeToken), "challenge token read")) return 1;

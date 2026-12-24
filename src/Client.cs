@@ -633,7 +633,8 @@ namespace Netcode
         {
             if (_config.Simulator == null)
             {
-                while (true)
+                // up to a limit for each update. the rest waits for the next one
+                for (int numReceived = 0; numReceived < Defines.ClientMaxReceivePackets; numReceived++)
                 {
                     Address from = default;
                     int packetBytes = 0;
@@ -655,6 +656,9 @@ namespace Netcode
 
                     if (packetBytes == 0)
                         break;
+
+                    if (packetBytes < 0)
+                        continue;
 
                     ProcessPacket(in from, _receiveBuffer.AsSpan(0, packetBytes));
                 }

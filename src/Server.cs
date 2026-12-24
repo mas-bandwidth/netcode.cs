@@ -840,7 +840,7 @@ namespace Netcode
                     connectTokenPrivate.UserData.AsSpan().CopyTo(challengeToken.UserData);
                     challengeToken.Write(challengeTokenBuffer);
                 }
-                ChallengeToken.Encrypt(challengeTokenBuffer, _challengeSequence, _challengeKey);
+                ChallengeToken.Encrypt(challengeTokenBuffer, _challengeSequence, connectTokenMac, _challengeKey);
 
                 _challengeSequence++;
 
@@ -858,10 +858,20 @@ namespace Netcode
 
         private void ProcessConnectionResponsePacket(in Address from, Span<byte> packetData, int encryptionIndex)
         {
+            // the challenge must belong to the connect token this encryption mapping was added for
+
+            if (_encryptionManager.GetConnectTokenEntryIndex(encryptionIndex) < 0)
+            {
+                NetcodeLog.Debug("server ignored connection response. no connect token for this encryption mapping\n");
+                return;
+            }
+
+            ReadOnlySpan<byte> connectTokenMac = _encryptionManager.GetConnectTokenMac(encryptionIndex);
+
             ulong challengeTokenSequence = BinaryPrimitives.ReadUInt64LittleEndian(packetData.Slice(0, 8));
             Span<byte> challengeTokenBuffer = packetData.Slice(8, Defines.ChallengeTokenBytes);
 
-            if (!ChallengeToken.Decrypt(challengeTokenBuffer, challengeTokenSequence, _challengeKey))
+            if (!ChallengeToken.Decrypt(challengeTokenBuffer, challengeTokenSequence, connectTokenMac, _challengeKey))
             {
                 NetcodeLog.Debug("server ignored connection response. failed to decrypt challenge token\n");
                 return;
@@ -1085,7 +1095,8 @@ namespace Netcode
 
             if (_config.Simulator == null)
             {
-                while (true)
+                // up to a limit for each update. the rest waits for the next one
+                for (int numReceived = 0; numReceived < Defines.ServerMaxReceivePackets; numReceived++)
                 {
                     Address from = default;
                     int packetBytes = 0;
@@ -1105,6 +1116,9 @@ namespace Netcode
 
                     if (packetBytes == 0)
                         break;
+
+                    if (packetBytes < 0)
+                        continue;
 
                     ReadAndProcessPacket(in from, _receiveBuffer.AsSpan(0, packetBytes), currentTimestamp);
                 }

@@ -67,7 +67,7 @@ namespace Netcode
         public const int MaxAddressStringLength = 256;
         public const int PacketQueueSize = 256;
         public const int ReplayProtectionBufferSize = 256;
-        public const int ClientMaxReceivePackets = 64;
+        public const int ClientMaxReceivePackets = PacketQueueSize;
         public const int ServerMaxReceivePackets = 64 * Protocol.MaxClients;
         public const int SocketSndbufSize = 4 * 1024 * 1024;
         public const int SocketRcvbufSize = 4 * 1024 * 1024;
@@ -662,20 +662,24 @@ namespace Netcode
             writer.U64(sequence);
         }
 
-        /// <summary>Encrypt the 300-byte challenge token buffer in place (first 284 bytes; last 16 hold the MAC).</summary>
-        public static void Encrypt(Span<byte> buffer, ulong sequence, ReadOnlySpan<byte> key)
+        /// <summary>
+        /// Encrypt the 300-byte challenge token buffer in place (first 284 bytes; last 16 hold the MAC).
+        /// A challenge token belongs to the connect token it was made for: the MAC of that private connect
+        /// token is the associated data, so it decrypts only with the same connect token.
+        /// </summary>
+        public static void Encrypt(Span<byte> buffer, ulong sequence, ReadOnlySpan<byte> connectTokenMac, ReadOnlySpan<byte> key)
         {
             Span<byte> nonce = stackalloc byte[Aead.NonceBytesIetf];
             BuildNonce(nonce, sequence);
-            Aead.EncryptIetf(buffer.Slice(0, Defines.ChallengeTokenBytes), Defines.ChallengeTokenBytes - Protocol.MacBytes, ReadOnlySpan<byte>.Empty, nonce, key);
+            Aead.EncryptIetf(buffer.Slice(0, Defines.ChallengeTokenBytes), Defines.ChallengeTokenBytes - Protocol.MacBytes, connectTokenMac, nonce, key);
         }
 
         /// <summary>Decrypt the 300-byte challenge token buffer in place. Returns false on authentication failure.</summary>
-        public static bool Decrypt(Span<byte> buffer, ulong sequence, ReadOnlySpan<byte> key)
+        public static bool Decrypt(Span<byte> buffer, ulong sequence, ReadOnlySpan<byte> connectTokenMac, ReadOnlySpan<byte> key)
         {
             Span<byte> nonce = stackalloc byte[Aead.NonceBytesIetf];
             BuildNonce(nonce, sequence);
-            return Aead.DecryptIetf(buffer.Slice(0, Defines.ChallengeTokenBytes), Defines.ChallengeTokenBytes, ReadOnlySpan<byte>.Empty, nonce, key);
+            return Aead.DecryptIetf(buffer.Slice(0, Defines.ChallengeTokenBytes), Defines.ChallengeTokenBytes, connectTokenMac, nonce, key);
         }
     }
 
@@ -2139,7 +2143,8 @@ namespace Netcode
             }
         }
 
-        /// <summary>Non-blocking receive. Returns 0 when no packet is available.</summary>
+        /// <summary>Non-blocking receive of one datagram. Returns 0 when no packet is available, and -1 for
+        /// a datagram to skip, which the caller counts against its limit for the update.</summary>
         public int ReceivePacket(ref Address from, Span<byte> packetData)
         {
             // ReceiveFrom requires Size >= the family maximum before every call, and
@@ -2150,40 +2155,36 @@ namespace Netcode
             // the size each call; it is a field store, nothing allocates.
             //
             // A zero-length datagram and a datagram that raises
-            // SocketError.MessageSize are both queued datagrams. Skip them and
-            // keep reading. Return 0 only when the queue is empty (WouldBlock)
-            // or on a genuine socket error.
-            while (true)
+            // SocketError.MessageSize are both queued datagrams to skip. Return 0
+            // only when the queue is empty (WouldBlock) or on a genuine socket error.
+            _receiveAddress.Size = SocketAddress.GetMaximumAddressSize(_socket.AddressFamily);
+
+            int result;
+            try
             {
-                _receiveAddress.Size = SocketAddress.GetMaximumAddressSize(_socket.AddressFamily);
-
-                int result;
-                try
-                {
-                    if (!_socket.Poll(0, SelectMode.SelectRead))
-                        return 0;
-
-                    result = _socket.ReceiveFrom(packetData, SocketFlags.None, _receiveAddress);
-                }
-                catch (SocketException e)
-                {
-                    if (e.SocketErrorCode == SocketError.MessageSize)
-                        continue;
-
-                    if (e.SocketErrorCode != SocketError.WouldBlock &&
-                        e.SocketErrorCode != SocketError.ConnectionReset)
-                    {
-                        NetcodeLog.Error($"error: recvfrom failed with error {e.SocketErrorCode}\n");
-                    }
+                if (!_socket.Poll(0, SelectMode.SelectRead))
                     return 0;
-                }
 
-                if (result == 0)
-                    continue;
-
-                SocketAddressToAddress(_receiveAddress, ref from);
-                return result;
+                result = _socket.ReceiveFrom(packetData, SocketFlags.None, _receiveAddress);
             }
+            catch (SocketException e)
+            {
+                if (e.SocketErrorCode == SocketError.MessageSize)
+                    return -1;
+
+                if (e.SocketErrorCode != SocketError.WouldBlock &&
+                    e.SocketErrorCode != SocketError.ConnectionReset)
+                {
+                    NetcodeLog.Error($"error: recvfrom failed with error {e.SocketErrorCode}\n");
+                }
+                return 0;
+            }
+
+            if (result == 0)
+                return -1;
+
+            SocketAddressToAddress(_receiveAddress, ref from);
+            return result;
         }
 
         public void Dispose()

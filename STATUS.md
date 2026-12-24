@@ -4,9 +4,9 @@ _Last updated: 2026-11-19, on `netcode-1.03`._
 
 ## Where the port stands
 
-**Released: v1.2.0** (`src/Netcode.csproj`). A
+**Released: v1.2.1** (`src/Netcode.csproj`). A
 byte-exact C# port of [mas-bandwidth/netcode](https://github.com/mas-bandwidth/netcode)
-(protocol "NETCODE 1.03"; interop is pinned to netcode 1.5.0), idiomatic over the
+(protocol "NETCODE 1.03"; interop is pinned to netcode 1.5.1), idiomatic over the
 same non-blocking update-loop model. Changes since the initial release are in the git log.
 
 ### What is built
@@ -21,8 +21,8 @@ same non-blocking update-loop model. Changes since the initial release are in th
   packets), hand-written ChaCha20/Poly1305/HChaCha20, no P/Invoke, no platform
   crypto. Rationale and the alternatives (BCL `ChaCha20Poly1305`, libsodium
   P/Invoke) are in `notes/port-map.md`.
-- **Tests** (`tests/`): a console runner with 85 named tests in two tiers. The
-  default run is the unit tier (76 tests): the C suite's tests ported
+- **Tests** (`tests/`): a console runner with 87 named tests in two tiers. The
+  default run is the unit tier (78 tests): the C suite's tests ported
   test-for-test (including the `NETCODE 1.03` key-derivation/wire KATs and all
   five nonce-audit regressions), plus seeded hostile fuzz over every parse path,
   a zero-allocation assertion, a managed-vs-BCL crypto differential and an
@@ -45,7 +45,7 @@ same non-blocking update-loop model. Changes since the initial release are in th
     and the functional tier on net10.0 and on the real .NET 8 runtime, `soak 2000`, and a build of the
     compat harness;
   - `C wire compatibility`: the interop gate against netcode pinned at
-    `776b822…` (v1.5.0);
+    `776b822…` (v1.5.1);
   - `STANDARD.md matches upstream`: the vendored spec is diffed against
     mas-bandwidth/netcode `main`.
 - **License**: AGPL-3.0 (`LICENSE`), with the "move to MBSL when ready" note in

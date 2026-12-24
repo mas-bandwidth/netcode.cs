@@ -1149,11 +1149,22 @@ internal static class CoreTests
         byte[] key = new byte[Protocol.KeyBytes];
         Rng.GenerateKey(key);
 
-        ChallengeToken.Encrypt(buffer, sequence, key);
+        byte[] connectTokenMac = new byte[Protocol.MacBytes];
+        Rng.Fill(connectTokenMac);
+
+        ChallengeToken.Encrypt(buffer, sequence, connectTokenMac, key);
+
+        // it does not decrypt with another connect token
+
+        byte[] otherBuffer = (byte[])buffer.Clone();
+        byte[] otherConnectTokenMac = (byte[])connectTokenMac.Clone();
+        otherConnectTokenMac[0] ^= 1;
+
+        Check.That(!ChallengeToken.Decrypt(otherBuffer, sequence, otherConnectTokenMac, key));
 
         // decrypt the buffer
 
-        Check.That(ChallengeToken.Decrypt(buffer, sequence, key));
+        Check.That(ChallengeToken.Decrypt(buffer, sequence, connectTokenMac, key));
 
         // read the challenge token back in and verify everything matches
 

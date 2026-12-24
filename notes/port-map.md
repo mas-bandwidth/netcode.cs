@@ -1,7 +1,7 @@
 # netcode.cs port map
 
 C# port of [mas-bandwidth/netcode](https://github.com/mas-bandwidth/netcode)
-(C reference, version 1.5.0, protocol "NETCODE 1.03"). The WIRE is the C
+(C reference, version 1.5.1, protocol "NETCODE 1.03"). The WIRE is the C
 library's, byte-exact; the API is idiomatic C#, mirroring the C library's
 non-blocking update-loop model (games call `Update()` each frame — no async
 redesign).
@@ -232,5 +232,5 @@ functions. Legs (all must pass, `scripts/interop.sh`):
 4. **Session C# server ↔ C client**: token minted by C, reverse of 3.
 
 CI pins the C clone to a fixed netcode ref (`776b822…` in
-`.github/workflows/ci.yml`, netcode 1.5.0) and builds the C half with
+`.github/workflows/ci.yml`, netcode 1.5.1) and builds the C half with
 `-ffp-contract=off`.

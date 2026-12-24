@@ -141,6 +141,17 @@ static int build_golden_private_token( uint8_t * buffer /* 1024 */ )
                                                   GOLDEN_PROTOCOL_ID, GOLDEN_EXPIRE_TIMESTAMP, nonce, token_key ) == NETCODE_OK;
 }
 
+/* the challenge token belongs to the golden private connect token */
+
+static int golden_connect_token_mac( uint8_t * mac /* 16 */ )
+{
+    uint8_t private_token[NETCODE_CONNECT_TOKEN_PRIVATE_BYTES];
+    if ( !build_golden_private_token( private_token ) )
+        return 0;
+    memcpy( mac, private_token + NETCODE_CONNECT_TOKEN_PRIVATE_BYTES - NETCODE_MAC_BYTES, NETCODE_MAC_BYTES );
+    return 1;
+}
+
 static int build_golden_challenge_token( uint8_t * buffer /* 300 */ )
 {
     struct netcode_challenge_token_t token;
@@ -155,7 +166,11 @@ static int build_golden_challenge_token( uint8_t * buffer /* 300 */ )
     uint8_t nonce[NETCODE_CONNECT_TOKEN_NONCE_BYTES];
     golden_keys_and_nonce( token_key, challenge_key, client_salt, server_nonce, derived_c2s, derived_s2c, nonce );
 
-    return netcode_encrypt_challenge_token( buffer, NETCODE_CHALLENGE_TOKEN_BYTES, GOLDEN_CHALLENGE_SEQUENCE, challenge_key ) == NETCODE_OK;
+    uint8_t connect_token_mac[NETCODE_MAC_BYTES];
+    if ( !golden_connect_token_mac( connect_token_mac ) )
+        return 0;
+
+    return netcode_encrypt_challenge_token( buffer, NETCODE_CHALLENGE_TOKEN_BYTES, GOLDEN_CHALLENGE_SEQUENCE, connect_token_mac, challenge_key ) == NETCODE_OK;
 }
 
 static int do_goldens( const char * dir )
@@ -354,7 +369,9 @@ static int do_verify( const char * dir )
     if ( !read_file( dir, "challenge_token.bin", challenge_token, sizeof( challenge_token ) ) )
         return 0;
 
-    VERIFY( netcode_decrypt_challenge_token( challenge_token, NETCODE_CHALLENGE_TOKEN_BYTES, GOLDEN_CHALLENGE_SEQUENCE, challenge_key ) == NETCODE_OK );
+    uint8_t connect_token_mac[NETCODE_MAC_BYTES];
+    VERIFY( golden_connect_token_mac( connect_token_mac ) );
+    VERIFY( netcode_decrypt_challenge_token( challenge_token, NETCODE_CHALLENGE_TOKEN_BYTES, GOLDEN_CHALLENGE_SEQUENCE, connect_token_mac, challenge_key ) == NETCODE_OK );
 
     struct netcode_challenge_token_t challenge_struct;
     VERIFY( netcode_read_challenge_token( challenge_token, NETCODE_CHALLENGE_TOKEN_BYTES, &challenge_struct ) == NETCODE_OK );
