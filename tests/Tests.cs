@@ -176,6 +176,8 @@ internal static class Program
         RunTest("test_server_restart_global_sequence", ClientServerTests.TestServerRestartGlobalSequence);
         RunTest("test_connect_token_history", ClientServerTests.TestConnectTokenHistory);
         RunTest("test_client_reconnect_used_connect_token", ClientServerTests.TestClientReconnectUsedConnectToken);
+        RunTest("test_connection_response_takes_only_its_own_challenge", ClientServerTests.TestConnectionResponseTakesOnlyItsOwnChallenge);
+        RunTest("test_receive_stops_at_limit", ClientServerTests.TestReceiveStopsAtLimit);
         RunTest("test_client_error_connect_token_predates_server_start", ClientServerTests.TestClientErrorConnectTokenPredatesServerStart);
         RunTest("test_client_error_connect_token_at_server_start", ClientServerTests.TestClientErrorConnectTokenAtServerStart);
         RunTest("test_client_reconnect_after_unfinished_handshake", ClientServerTests.TestClientReconnectAfterUnfinishedHandshake);

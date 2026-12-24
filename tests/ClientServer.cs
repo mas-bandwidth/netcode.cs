@@ -1028,6 +1028,126 @@ internal static class ClientServerTests
         Deliver(client, in from, key, PacketType.ConnectionKeepAlive, data, sequence);
     }
 
+    // A connection response is accepted only with the challenge sent for its own connect token.
+
+    public static void TestConnectionResponseTakesOnlyItsOwnChallenge()
+    {
+        const string serverAddress = "127.0.0.1:40000";
+        byte[] sent = Array.Empty<byte>();
+        ServerConfig config = CreateServerConfig(null);
+        config.OverrideSendAndReceive = true;
+        config.SendPacketOverride = (in Address to, ReadOnlySpan<byte> data) => sent = data.ToArray();
+        config.ReceivePacketOverride = (ref Address receiveFrom, Span<byte> data) => 0;
+        using var server = new Server(serverAddress, config, 0.0);
+        StartServer(server, 4);
+
+        Address x = Address.Parse("127.0.0.1:50000");
+        Address y = Address.Parse("127.0.0.1:50001");
+
+        // connects as far as the challenge, and returns it with the key the client answers under
+
+        (byte[] Challenge, byte[] Key) Request(in Address from, ulong clientId, byte marker)
+        {
+            byte[] userData = new byte[Protocol.UserDataBytes];
+            Array.Fill(userData, marker);
+            string[] addresses = { serverAddress };
+            byte[] tokenBytes = new byte[Protocol.ConnectTokenBytes];
+            Check.That(ConnectTokenGenerator.Generate(addresses, addresses, TestConstants.TestConnectTokenExpiry, TestConstants.TestTimeoutSeconds,
+                clientId, TestConstants.TestProtocolId, TestConstants.PrivateKey, userData, tokenBytes));
+            var token = new ConnectTokenData();
+            Check.That(token.Read(tokenBytes));
+            byte[] clientSalt = new byte[Defines.ConnectSaltBytes];
+            Array.Fill(clientSalt, marker);
+
+            byte[] wire = new byte[Defines.MaxPacketBytes];
+            int bytes = PacketIO.WriteConnectionRequestPacket(wire, token.VersionInfo, token.ProtocolId, token.ExpireTimestamp, token.Nonce, token.PrivateData, clientSalt);
+            server.ProcessPacket(in from, wire.AsSpan(0, bytes));
+
+            // the server nonce follows the prefix byte and the sequence number
+
+            byte[] serverNonce = sent.AsSpan(1 + (sent[0] >> 4), Defines.ServerNonceBytes).ToArray();
+            byte[] readKey = new byte[Protocol.KeyBytes];
+            byte[] writeKey = new byte[Protocol.KeyBytes];
+            Aead.DerivePacketKey(readKey, token.ServerToClientKey, clientSalt, serverNonce);
+            Aead.DerivePacketKey(writeKey, token.ClientToServerKey, clientSalt, serverNonce);
+
+            bool[] allowed = new bool[PacketType.NumPackets];
+            allowed[PacketType.ConnectionChallenge] = true;
+            ReadPacketResult packet = PacketIO.ReadPacket(sent, true, readKey, TestConstants.TestProtocolId, 0, false, default, allowed, null);
+            Check.That(packet.Type == PacketType.ConnectionChallenge);
+            return (sent.AsSpan(packet.DataOffset, packet.DataLength).ToArray(), writeKey);
+        }
+
+        void Response(in Address from, byte[] key, byte[] challenge, ulong sequence)
+        {
+            byte[] wire = new byte[Defines.MaxPacketBytes];
+            int bytes = PacketIO.WriteEncryptedPacket(wire, PacketType.ConnectionResponse, challenge, sequence, key, TestConstants.TestProtocolId);
+            server.ProcessPacket(in from, wire.AsSpan(0, bytes));
+        }
+
+        (byte[] challengeX, byte[] keyX) = Request(in x, 0x1111, 0xA1);
+        (byte[] challengeY, byte[] keyY) = Request(in y, 0x2222, 0xB2);
+
+        Response(in y, keyY, challengeX, 1);
+        Check.That(server.NumConnectedClients == 0);
+
+        Response(in y, keyY, challengeY, 2);
+        Check.That(server.NumConnectedClients == 1);
+        Check.That(server.ClientId(0) == 0x2222);
+        Check.That(server.ClientUserData(0)[0] == 0xB2);
+
+        Response(in x, keyX, challengeX, 1);
+        Check.That(server.NumConnectedClients == 2);
+        Check.That(server.ClientId(1) == 0x1111);
+        Check.That(server.ClientUserData(1)[0] == 0xA1);
+    }
+
+    // One update reads a limited number of datagrams, however many are waiting, and the next
+    // update reads on from there. A datagram to skip counts too.
+
+    public static void TestReceiveStopsAtLimit()
+    {
+        int calls = 0;
+        int waiting = 0;
+        ReceivePacketOverrideDelegate receive = (ref Address receiveFrom, Span<byte> data) =>
+        {
+            calls++;
+            if (waiting == 0)
+                return 0;
+            waiting--;
+            data[0] = 0xFF; // no packet starts with this byte
+            return 1;
+        };
+
+        ServerConfig serverConfig = CreateServerConfig(null);
+        serverConfig.OverrideSendAndReceive = true;
+        serverConfig.SendPacketOverride = (in Address to, ReadOnlySpan<byte> data) => { };
+        serverConfig.ReceivePacketOverride = receive;
+        using var server = new Server("127.0.0.1:40000", serverConfig, 0.0);
+        StartServer(server, 1);
+
+        waiting = Defines.ServerMaxReceivePackets + 10;
+        server.Update(0.1);
+        Check.That(calls == Defines.ServerMaxReceivePackets);
+        server.Update(0.2);
+        Check.That(calls == Defines.ServerMaxReceivePackets + 10 + 1);
+
+        var clientConfig = new ClientConfig
+        {
+            OverrideSendAndReceive = true,
+            SendPacketOverride = (in Address to, ReadOnlySpan<byte> data) => { },
+            ReceivePacketOverride = receive,
+        };
+        using var client = new Client("127.0.0.1:0", clientConfig, 0.0);
+
+        calls = 0;
+        waiting = Defines.ClientMaxReceivePackets + 10;
+        client.Update(0.1);
+        Check.That(calls == Defines.ClientMaxReceivePackets);
+        client.Update(0.2);
+        Check.That(calls == Defines.ClientMaxReceivePackets + 10 + 1);
+    }
+
     public static void TestClientServerKeepAlive()
     {
         TestKeepAliveClientIndexOutOfRange();
