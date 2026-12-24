@@ -231,6 +231,6 @@ functions. Legs (all must pass, `scripts/interop.sh`):
    observable behavior (states, client index, payload bytes).
 4. **Session C# server ↔ C client**: token minted by C, reverse of 3.
 
-CI pins the C clone to a fixed netcode ref (`776b822…` in
+CI pins the C clone to a fixed netcode ref (`1ec37c1…` in
 `.github/workflows/ci.yml`, netcode 1.5.1) and builds the C half with
 `-ffp-contract=off`.

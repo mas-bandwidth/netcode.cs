@@ -60,7 +60,7 @@ jobs:
           # the interop pin: bump deliberately, in its own commit, after reading
           # the upstream diff (a wire change upstream is a spec change first).
           repository: mas-bandwidth/netcode
-          ref: 776b82218c0eff98a4fea248269ecfe7b064e769 # v1.5.0
+          ref: 1ec37c13e78a3bcae6f8d97778c344ffc27aedd9 # v1.5.1
           path: c-netcode
       - uses: actions/setup-dotnet@v6
         with:

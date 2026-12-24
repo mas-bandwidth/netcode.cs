@@ -45,7 +45,7 @@ same non-blocking update-loop model. Changes since the initial release are in th
     and the functional tier on net10.0 and on the real .NET 8 runtime, `soak 2000`, and a build of the
     compat harness;
   - `C wire compatibility`: the interop gate against netcode pinned at
-    `776b822…` (v1.5.1);
+    `1ec37c1…` (v1.5.1);
   - `STANDARD.md matches upstream`: the vendored spec is diffed against
     mas-bandwidth/netcode `main`.
 - **License**: AGPL-3.0 (`LICENSE`), with the "move to MBSL when ready" note in
